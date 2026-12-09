@@ -54,7 +54,7 @@ def test_ini():
     inputs = setfile.parse(SET)
     text = ini.build(expert="Advisors\\MyEA.ex5", symbol="EURUSD", period="H1", date_from="2020.01.01",
                      date_to="2023.12.31", model="real_ticks", optimization="genetic", inputs=inputs)
-    assert "Model=4" in text and "Optimization=2" in text and "ShutdownTerminal=1" in text
+    assert "Leverage=1:500" in text and "Model=4" in text and "Optimization=2" in text and "ShutdownTerminal=1" in text
     assert "InpPeriod=14||5||1||40||Y" in text
     assert ini.encode(text)[:2] == b"\xff\xfe"
 

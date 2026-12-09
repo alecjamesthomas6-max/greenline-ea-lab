@@ -199,7 +199,7 @@ dl.stats dd { margin: 0; text-align: right; font-family: var(--mono); }
 .empty .btn { margin-top: 14px; }
 .notice { border: 1px solid rgba(255, 197, 61, 0.35); background: rgba(255, 197, 61, 0.06); color: #ffe39a; border-radius: 8px; padding: 10px 14px; font-size: 13px; margin-bottom: 16px; }
 .notice.info { border-color: var(--line2); background: rgba(0, 255, 65, 0.04); color: var(--text); }
-.notice.err { border-color: rgba(255, 92, 92, 0.4); background: rgba(255, 92, 92, 0.06); color: #ffb3b3; }
+.notice.err { white-space: pre-wrap; border-color: rgba(255, 92, 92, 0.4); background: rgba(255, 92, 92, 0.06); color: #ffb3b3; }
 .toast-box { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 100; }
 .toast { background: #04140a; border: 1px solid var(--line2); color: var(--text); padding: 10px 16px; border-radius: 8px; font-size: 13px; box-shadow: 0 6px 30px rgba(0, 0, 0, 0.6); max-width: 420px; animation: slidein 0.2s; }
 .toast.err { border-color: rgba(255, 92, 92, 0.6); color: #ffc2c2; }

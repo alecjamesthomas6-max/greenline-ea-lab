@@ -97,13 +97,22 @@ def run_real(spec: dict, term: dict, tick: Callable[[float], None], stop: thread
     """Run one tester job on a real MT5 terminal and parse the report."""
     s = settings_mod.get()
     tid = uuid.uuid4().hex[:10]
-    data_dir = _data_dir(term)
+    portable_default = s.get("portable", True)
+    data_dir = term_mod.data_dir(term, portable_default)
+    expert = term_mod.resolve_expert(term, spec["expert"], portable_default)
+    if expert is None:
+        raise RuntimeError(f"{term['name']}: the Expert '{spec['expert']}' is not in "
+                           f"{data_dir / 'MQL5' / 'Experts'}. Copy the EA's .ex5 file into that folder "
+                           "(in MT5: File > Open Data Folder > MQL5 > Experts), then start again.")
+    if str(Path(term["path"])).lower() in term_mod.running_paths():
+        raise RuntimeError(f"{term['name']}: MT5 is open. Close the MetaTrader 5 window (File > Exit) and start again; "
+                           "the tester can only use a terminal that is not already running.")
     (data_dir / "ealab").mkdir(parents=True, exist_ok=True)
     (data_dir / "ealab_reports").mkdir(parents=True, exist_ok=True)
     rep_rel = f"ealab_reports\\{tid}"
     optimization = spec.get("optimization", "none")
     text = ini.build(
-        expert=spec["expert"], symbol=spec["symbol"], period=spec.get("timeframe", "H1"),
+        expert=expert, symbol=spec["symbol"], period=spec.get("timeframe", "H1"),
         date_from=spec["date_from"], date_to=spec["date_to"], model=spec.get("model", "ohlc_m1"),
         optimization=optimization, criterion=spec.get("criterion", "recovery_factor"),
         deposit=spec.get("deposit", s["deposit"]), currency=spec.get("currency", s["currency"]),
@@ -133,6 +142,10 @@ def run_real(spec: dict, term: dict, tick: Callable[[float], None], stop: thread
         tick(-1)  # unknown progress
         time.sleep(1)
     base = data_dir / "ealab_reports" / tid
+    alt = Path(term["path"]).parent / "ealab_reports" / tid
+    if not any(base.with_suffix(e).exists() for e in (".xml", ".htm", ".html")) and \
+            any(alt.with_suffix(e).exists() for e in (".xml", ".htm", ".html")):
+        base = alt
     for ext in ([".xml"] if optimization != "none" else [".htm", ".html"]):
         p = base.with_suffix(ext)
         if p.exists():
@@ -140,10 +153,14 @@ def run_real(spec: dict, term: dict, tick: Callable[[float], None], stop: thread
             if optimization != "none":
                 return {"passes": report.parse_optimization_xml(raw)}
             return report.parse_backtest_html(raw)
-    raise RuntimeError(f"{term['name']}: MT5 closed without writing a report ({base}.*). Usual causes: the terminal "
-                       "was already open (close its window first), the symbol name differs at this broker (e.g. "
-                       "XAUUSD vs XAUUSD.r), no history for those dates, or the EA failed to load. "
-                       f"Details are in the tester journal: {data_dir / 'Tester' / 'logs'}")
+    took = time.time() - t0
+    tail = term_mod.log_tail(term, t0, portable_default)
+    raise RuntimeError(
+        f"{term['name']}: MT5 closed after {took:.0f} s without writing a report. Usual causes: the symbol name "
+        f"is different at this broker (e.g. XAUUSD vs XAUUSD.r or GOLD), no price history for those dates, the "
+        f"terminal is not logged in to an account, or the EA failed to load (Expert used: {expert})."
+        + (f"\n\nLast lines of MT5's logs:\n{tail}" if tail else
+           f"\n\nMT5 wrote no log for this run in {data_dir / 'logs'}. Open MT5 once, check it is logged in, close it, and try again."))
 
 
 def run_demo(spec: dict, term: dict, tick: Callable[[float], None], stop: threading.Event) -> dict:

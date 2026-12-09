@@ -11,22 +11,96 @@ def is_portable(term: dict, default: bool = True) -> bool:
     return bool(term.get("portable", default))
 
 
+def appdata_dir_for(install_dir: Path) -> Path | None:
+    """The %APPDATA%\\MetaQuotes\\Terminal\\<id> folder of a normal (non-portable) install."""
+    appdata = os.environ.get("APPDATA")
+    if not appdata:
+        return None
+    root = Path(appdata) / "MetaQuotes" / "Terminal"
+    if not root.exists():
+        return None
+    want = str(install_dir).rstrip("\\/").lower()
+    for d in root.iterdir():
+        origin = d / "origin.txt"
+        if origin.exists():
+            try:
+                inst = decode(origin.read_bytes()).strip().splitlines()[0].strip().rstrip("\\/").lower()
+            except Exception:
+                continue
+            if inst == want:
+                return d
+    return None
+
+
 def data_dir(term: dict, portable_default: bool = True) -> Path:
     """Folder holding MQL5\\, logs\\ and the tester reports for this terminal."""
     if term.get("data_dir"):
         return Path(term["data_dir"])
-    return Path(term["path"]).parent
+    install = Path(term["path"]).parent
+    if not is_portable(term, portable_default):
+        found = appdata_dir_for(install)
+        if found:
+            return found
+    return install
 
 
 def expert_file(term: dict, expert: str, portable_default: bool = True) -> Path | None:
     """The EA file the tester will load, or None if it is not there."""
+    rel = resolve_expert(term, expert, portable_default)
+    if rel is None:
+        return None
+    return data_dir(term, portable_default) / "MQL5" / "Experts" / Path(*rel.split("\\"))
+
+
+def resolve_expert(term: dict, expert: str, portable_default: bool = True) -> str | None:
+    """Expert path as the tester wants it (relative to MQL5\\Experts). Accepts just the file name too:
+    'XAU_SW_40' or 'XAU_SW_40.ex5' is found in any sub-folder."""
     base = data_dir(term, portable_default) / "MQL5" / "Experts"
-    rel = expert.replace("/", "\\").strip("\\")
+    rel = expert.replace("/", "\\").strip().strip('"').strip("\\")
+    low = rel.lower()
+    if "mql5\\experts\\" in low:  # a full path was pasted
+        rel = rel[low.index("mql5\\experts\\") + len("mql5\\experts\\"):]
     for cand in (rel, rel + ".ex5"):
-        p = base / Path(*cand.split("\\"))
-        if p.exists():
-            return p
+        if (base / Path(*cand.split("\\"))).is_file():
+            return cand
+    name = Path(rel.split("\\")[-1]).stem.lower()
+    if base.exists():
+        for p in base.rglob("*.ex5"):
+            if p.stem.lower() == name:
+                return str(p.relative_to(base)).replace("/", "\\")
     return None
+
+
+def running_paths() -> set[str]:
+    """Full paths of the MT5 terminals that are open right now (Windows)."""
+    import subprocess
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                              "Get-Process terminal64 -ErrorAction SilentlyContinue | ForEach-Object { $_.Path }"],
+                             capture_output=True, text=True, timeout=15).stdout
+        return {line.strip().lower() for line in out.splitlines() if line.strip()}
+    except Exception:
+        return set()
+
+
+def log_tail(term: dict, since: float, portable_default: bool = True, lines: int = 12) -> str:
+    """Last lines of the terminal and tester logs written since a test started."""
+    dd = data_dir(term, portable_default)
+    out = []
+    for folder in (dd / "Tester" / "logs", dd / "logs"):
+        if not folder.exists():
+            continue
+        logs = sorted(folder.glob("*.log"), key=lambda p: p.stat().st_mtime, reverse=True)[:1]
+        for lf in logs:
+            if lf.stat().st_mtime < since - 5:
+                continue
+            try:
+                text = decode(lf.read_bytes())
+            except Exception:
+                continue
+            tail = [ln.strip() for ln in text.splitlines() if ln.strip()][-lines:]
+            out.append(f"--- {lf} ---\n" + "\n".join(tail))
+    return "\n".join(out)
 
 
 def check(term: dict, portable_default: bool = True, expert: str | None = None) -> list[str]:

@@ -148,7 +148,7 @@ export function jobMonitor(jobId, { onDone, title } = {}) {
     root.dataset.started = 1;
     let j;
     try { j = await get(`/jobs/${jobId}`); } catch { setTimeout(tick, 2000); return; }
-    head.querySelector(".sub").textContent = j.message || "";
+    head.querySelector(".sub").textContent = (j.message || "").split("\n")[0].slice(0, 220);
     queue.replaceChildren(...[...(j.queue || []).map((q) => h("li", q)),
       j.queue_len > (j.queue || []).length ? h("li", `+ ${j.queue_len - j.queue.length} more`) : null,
       !j.queue_len ? h("li.dim", "queue empty") : null].filter(Boolean));

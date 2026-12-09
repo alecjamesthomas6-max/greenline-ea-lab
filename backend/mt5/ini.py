@@ -73,7 +73,7 @@ def build(*, expert: str, symbol: str, period: str, date_from: str, date_to: str
         f"Deposit={int(deposit)}",
         f"Currency={currency}",
         "ProfitInPips=0",
-        f"Leverage={int(leverage)}",
+        f"Leverage=1:{int(leverage)}",
         f"ExecutionMode={int(execution_delay_ms)}",
         f"OptimizationCriterion={CRITERIA[criterion]}",
         "Visual=0",
