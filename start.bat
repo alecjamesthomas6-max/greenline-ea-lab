@@ -2,6 +2,10 @@
 setlocal
 title Greenline EA Lab
 cd /d "%~dp0"
+
+REM ---- refuse to run from inside a zip (Windows then copies only this file to a temp folder)
+if not exist "%~dp0requirements.txt" goto notextracted
+if not exist "%~dp0run.py" goto notextracted
 echo.
 echo  ==============================================
 echo    GREENLINE EA LAB
@@ -10,23 +14,22 @@ echo.
 
 REM ---- find Python: prefer 3.14 to 3.11 (the MetaTrader5 package has wheels up to 3.14)
 set "PYCMD="
-for %%V in (3.14 3.13 3.12 3.11) do (
-  if not defined PYCMD (
-    py -%%V -c "import sys" >nul 2>&1 && set "PYCMD=py -%%V"
-  )
+for %%V in (3.14 3.13 3.12 3.11 3) do (
+  if not defined PYCMD call :trypy "py -%%V"
 )
-if not defined PYCMD (
-  py -3 -c "import sys" >nul 2>&1 && set "PYCMD=py -3"
-)
-if not defined PYCMD (
-  python -c "import sys" >nul 2>&1 && set "PYCMD=python"
-)
+if not defined PYCMD call :trypy "python"
 if not defined PYCMD goto nopython
 echo  Using Python: %PYCMD%
-%PYCMD% --version
+%PYCMD% -c "import sys; print('  ' + sys.version.split()[0] + ' at ' + sys.executable)"
+if errorlevel 1 goto nopython
 
 REM ---- create the environment if it is missing or broken
-if exist ".venv\Scripts\python.exe" goto haveenv
+if not exist ".venv\Scripts\python.exe" goto makeenv
+".venv\Scripts\python.exe" -c "import sys" >nul 2>&1
+if not errorlevel 1 goto haveenv
+echo  The existing .venv does not work any more; making a new one.
+
+:makeenv
 echo.
 echo  Creating the Python environment in .venv ...
 if exist ".venv" rmdir /s /q ".venv"
@@ -66,6 +69,28 @@ echo.
 echo  The app stopped (exit code %errorlevel%). If you see an error above, send it over.
 pause
 exit /b
+
+:trypy
+REM Accept a Python command only if it really runs and can write a file.
+del /q "%TEMP%\ealab_pycheck.txt" >nul 2>&1
+%~1 -c "open(r'%TEMP%\ealab_pycheck.txt','w').write('ok')" >nul 2>&1
+if exist "%TEMP%\ealab_pycheck.txt" set "PYCMD=%~1"
+del /q "%TEMP%\ealab_pycheck.txt" >nul 2>&1
+exit /b 0
+
+:notextracted
+echo.
+echo  This window was started from inside the zip file, so the app's other files are missing.
+echo.
+echo  1. Close this window.
+echo  2. In File Explorer, right-click greenline-ea-lab.zip and choose "Extract All...".
+echo     Extract to a normal folder, for example C:\GreenlineEALab
+echo  3. Open the extracted folder and double-click start.bat there.
+echo     (Running as Administrator is not needed.)
+echo.
+echo  This file is now in: %~dp0
+pause
+exit /b 1
 
 :nopython
 echo  ERROR: Python was not found.
