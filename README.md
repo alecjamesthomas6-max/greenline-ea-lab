@@ -13,7 +13,7 @@ A local app for optimising and stress testing MetaTrader 5 Expert Advisors, then
 ## Requirements
 
 * **Windows** (PC or VPS) with MetaTrader 5, for real tests: the MT5 tester only runs on Windows.
-* Python 3.11+.
+* Python 3.11 or newer. Python 3.14 is best on Windows: the optional `MetaTrader5` package (Live check's direct connection) has no 3.15 build yet. `start.bat` picks 3.14-3.11 if installed and falls back to your default Python.
 * On macOS/Linux the app runs in **demo mode**: the tester is simulated so you can try every page.
 
 ## Start
