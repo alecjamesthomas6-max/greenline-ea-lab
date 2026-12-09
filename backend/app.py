@@ -208,6 +208,46 @@ def cand_delete(rid: str, cid: str):
     return {"ok": True}
 
 
+@app.post("/api/runs/{rid}/diagnose")
+def diagnose(rid: str):
+    """One plain backtest with the inputs' own values over the in-sample window, to see why nothing trades."""
+    r = need(store.load("runs", rid), "run")
+    preflight(r.get("expert"))
+    spec = {"expert": r["expert"], "symbol": r["symbol"], "timeframe": r["timeframe"], "date_from": r["is_from"],
+            "date_to": r["is_to"], "model": r["model"], "optimization": "none", "deposit": r["deposit"],
+            "currency": r["currency"], "leverage": r["leverage"], "inputs": r["inputs"],
+            "values": {i["name"]: i["value"] for i in r["inputs"]}}
+
+    def work(job):
+        out = {}
+        jobs.run_tasks(job, [{"label": f"{r['name']} · one test backtest", "spec": spec}], lambda t, x: out.update(x), max_workers=1)
+        tr = out.get("trades") or []
+        return {"trades": len(tr), "net": round(sum(t["profit"] for t in tr), 2), "error": out.get("error", ""),
+                "log": out.get("log_tail", ""), "ini": out.get("ini", ""), "summary": out.get("summary", {})}
+
+    j = jobs.start("diagnose", f"Test backtest · {r['name']}", work)
+    return {"job_id": j.id}
+
+
+@app.get("/api/runs/{rid}/ini")
+def run_ini(rid: str):
+    """The tester .ini this run uses, to check or to run by hand in MT5."""
+    r = need(store.load("runs", rid), "run")
+    text = ini.build(expert=r["expert"], symbol=r["symbol"], period=r["timeframe"], date_from=r["is_from"],
+                     date_to=r["is_to"], model=r["model"], optimization=r.get("optimization", "genetic"),
+                     criterion=r["criterion"], deposit=r["deposit"], currency=r["currency"], leverage=r["leverage"],
+                     inputs=r["inputs"], report="ealab_reports\\manual")
+    return Response(text, media_type="text/plain")
+
+
+@app.get("/api/runs/{rid}/set")
+def run_set(rid: str):
+    """The inputs exactly as the app sends them to MT5, as a .set file to load in MT5 by hand."""
+    r = need(store.load("runs", rid), "run")
+    return Response(setfile.encode(setfile.build(r["inputs"], optimize=True)), media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{r["name"]}_as_sent.set"'})
+
+
 @app.get("/api/runs/{rid}/candidates/{cid}/set")
 def cand_set(rid: str, cid: str):
     r = need(store.load("runs", rid), "run")

@@ -87,7 +87,11 @@ def log_tail(term: dict, since: float, portable_default: bool = True, lines: int
     """Last lines of the terminal and tester logs written since a test started."""
     dd = data_dir(term, portable_default)
     out = []
-    for folder in (dd / "Tester" / "logs", dd / "logs"):
+    folders = [dd / "Tester" / "logs", dd / "logs"]
+    tester = dd / "Tester"
+    if tester.exists():  # the test agents write the EA's own messages here
+        folders = sorted(tester.glob("Agent-*/logs"), key=lambda p: p.stat().st_mtime, reverse=True)[:1] + folders
+    for folder in folders:
         if not folder.exists():
             continue
         logs = sorted(folder.glob("*.log"), key=lambda p: p.stat().st_mtime, reverse=True)[:1]

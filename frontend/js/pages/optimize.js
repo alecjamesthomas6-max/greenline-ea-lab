@@ -155,7 +155,26 @@ async function runView(id, tab) {
     h("div.kpi", h("div.k", "Failed filters"), h("div.v", int((sm.failed || 0) + (sm.below_floor || 0)))),
     h("div.kpi", h("div.k", "Eligible"), h("div.v", int(sm.eligible)), h("div.s", `${int(sm.families)} families`)),
     h("div.kpi.hl", h("div.k", "Candidates"), h("div.v", int(run.candidates.length)), h("div.s", "picked automatically"))));
-  if (sm.hint) box.append(h("div.notice", h("b", "Check this: "), sm.hint));
+  if (sm.hint) {
+    const diagBox = h("div");
+    box.append(h("div.notice", h("b", "Check this: "), sm.hint,
+      h("div.row", { style: { marginTop: "10px" } },
+        h("button.btn.small", { onclick: async (e) => {
+          e.target.disabled = true;
+          const r = await guard(() => post(`/runs/${id}/diagnose`));
+          if (!r) { e.target.disabled = false; return; }
+          diagBox.replaceChildren(jobMonitor(r.job_id, { title: "One test backtest", onDone: (j) => {
+            const x = j.result || {};
+            diagBox.replaceChildren(h("div.card",
+              h("div.card-head", h("h2", "Test backtest result"), badge(x.trades ? "PASS" : "FAIL", `${x.trades || 0} trades`), h("span.sub", x.trades ? `net ${num(x.net)}: the EA trades with the .set values, so check the ranges you optimised` : "the EA opened no trades with the .set values either")),
+              j.error ? h("div.notice.err", j.error) : null,
+              x.log ? h("div", h("h3.small.muted.mono", "LAST LINES OF MT5'S LOGS (the EA's own messages are here)"), h("pre.log", { style: { maxHeight: "320px", color: "var(--text)" } }, x.log)) : null,
+              h("details", h("summary", "The tester settings used (.ini)"), h("pre.log", { style: { maxHeight: "300px" } }, x.ini || ""))));
+          } }));
+        } }, "Run one test backtest and show MT5's log"),
+        h("a.btn.small", { href: `/api/runs/${id}/ini`, target: "_blank" }, "View the tester settings (.ini)"),
+        h("a.btn.small", { href: `/api/runs/${id}/set` }, "Download the inputs as sent (.set)"))), diagBox);
+  }
   box.append(h("p.hint", { style: { margin: "-6px 0 16px" } }, sm.text || "",
     ` In-sample ${run.is_from} → ${run.is_to} · ${META.models[run.model] || run.model} · ${META.criteria[run.criterion] || run.criterion}.`));
   const tabs = [["candidates", `Candidates`, run.candidates.length], ["passes", "All passes", sm.passes], ["setup", "Setup", null]];

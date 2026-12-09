@@ -156,7 +156,11 @@ def run_real(spec: dict, term: dict, tick: Callable[[float], None], stop: thread
                 keep.mkdir(parents=True, exist_ok=True)
                 (keep / p.name).write_bytes(raw)  # kept so the run can be re-read or checked later
                 return {"passes": report.parse_optimization_xml(raw), "report_file": str(keep / p.name)}
-            return report.parse_backtest_html(raw)
+            res = report.parse_backtest_html(raw)
+            res["ini"] = text
+            if not res.get("trades"):
+                res["log_tail"] = term_mod.log_tail(term, t0, portable_default, lines=25)
+            return res
     took = time.time() - t0
     tail = term_mod.log_tail(term, t0, portable_default)
     raise RuntimeError(
