@@ -46,10 +46,7 @@ DEFAULT_RULES = {
 
 DEFAULTS = {
     "demo_mode": platform.system() != "Windows",
-    "terminals": [
-        {"name": "Terminal 1", "path": r"C:\MT5\Terminal1\terminal64.exe", "enabled": True},
-        {"name": "Terminal 2", "path": r"C:\MT5\Terminal2\terminal64.exe", "enabled": True},
-    ],
+    "terminals": [],
     "portable": True,
     "ini_encoding": "utf-16",
     "test_timeout_min": 120,
@@ -67,6 +64,16 @@ DEFAULTS = {
 def get() -> dict:
     path = store.DATA_DIR / "settings.json"
     s = copy.deepcopy(DEFAULTS)
+    if not path.exists() and platform.system() == "Windows":
+        # first start on Windows: use the MT5 installs found on this PC instead of placeholder paths
+        try:
+            from .mt5.terminals import detect
+            found = [{k: t[k] for k in ("name", "path", "data_dir", "portable")} | {"enabled": not t["problems"]}
+                     for t in detect()]
+            if found:
+                s["terminals"] = found
+        except Exception:
+            pass
     if path.exists():
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))

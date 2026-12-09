@@ -48,7 +48,9 @@ async function status() {
     const busy = s.active_jobs.length;
     pill.className = "pill" + (s.demo_mode ? " demo" : "") + (busy ? " busy" : "");
     pill.querySelector("span").textContent = (s.demo_mode ? "demo mode · " : "") +
-      (busy ? `${busy} job${busy > 1 ? "s" : ""} running` : `${s.terminals} terminal${s.terminals === 1 ? "" : "s"} ready`);
+      (busy ? `${busy} job${busy > 1 ? "s" : ""} running` : s.terminals === s.terminals_total
+        ? `${s.terminals} terminal${s.terminals === 1 ? "" : "s"} ready` : `${s.terminals} of ${s.terminals_total} terminals ready`);
+    if (!s.demo_mode && !s.terminals) pill.className = "pill demo";
     pill.title = s.demo_mode ? "Demo mode: results are simulated. Switch it off in Settings on your Windows PC with MT5." : "Connected to your MT5 terminals";
   } catch {
     pill.className = "pill";

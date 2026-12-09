@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 from . import settings as settings_mod
 from .mt5 import demo, ini, report
+from .mt5 import terminals as term_mod
 
 JOBS: dict[str, "Job"] = {}
 
@@ -89,9 +90,7 @@ def terminals() -> list[dict]:
 
 
 def _data_dir(term: dict) -> Path:
-    if term.get("data_dir"):
-        return Path(term["data_dir"])
-    return Path(term["path"]).parent
+    return term_mod.data_dir(term)
 
 
 def run_real(spec: dict, term: dict, tick: Callable[[float], None], stop: threading.Event) -> dict:
@@ -115,9 +114,13 @@ def run_real(spec: dict, term: dict, tick: Callable[[float], None], stop: thread
     ini_path = data_dir / "ealab" / f"{tid}.ini"
     ini_path.write_bytes(ini.encode(text, s.get("ini_encoding", "utf-16")))
     cmd = [term["path"], f"/config:{ini_path}"]
-    if s.get("portable", True):
+    if term_mod.is_portable(term, s.get("portable", True)):
         cmd.append("/portable")
-    proc = subprocess.Popen(cmd)
+    try:
+        proc = subprocess.Popen(cmd)
+    except OSError as e:
+        raise RuntimeError(f"{term['name']}: could not start '{term['path']}' ({e.strerror or e}). "
+                           "Check the terminal64.exe path in Settings.") from e
     t0 = time.time()
     timeout = s.get("test_timeout_min", 120) * 60
     while proc.poll() is None:
@@ -137,8 +140,10 @@ def run_real(spec: dict, term: dict, tick: Callable[[float], None], stop: thread
             if optimization != "none":
                 return {"passes": report.parse_optimization_xml(raw)}
             return report.parse_backtest_html(raw)
-    raise FileNotFoundError(f"{term['name']}: MT5 closed without writing a report ({base}.*). "
-                            "Check the Expert path, symbol and dates, and the terminal's tester journal.")
+    raise RuntimeError(f"{term['name']}: MT5 closed without writing a report ({base}.*). Usual causes: the terminal "
+                       "was already open (close its window first), the symbol name differs at this broker (e.g. "
+                       "XAUUSD vs XAUUSD.r), no history for those dates, or the EA failed to load. "
+                       f"Details are in the tester journal: {data_dir / 'Tester' / 'logs'}")
 
 
 def run_demo(spec: dict, term: dict, tick: Callable[[float], None], stop: threading.Event) -> dict:
@@ -168,10 +173,22 @@ def run_tasks(job: Job, tasks: list[dict], on_result: Callable[[dict, dict], Non
               max_workers: int | None = None) -> None:
     """Spread tasks over the terminals. Each task: {label, spec, ...}. on_result(task, result)."""
     terms = terminals()
+    if not terms:
+        raise RuntimeError("No MT5 terminals are set up. Open Settings and press 'Detect MT5 installs'.")
+    if terms[0].get("path") != "demo":
+        s = settings_mod.get()
+        expert = next((t["spec"].get("expert") for t in tasks if t["spec"].get("expert")), None)
+        ready, problems = [], []
+        for t in terms:
+            pr = term_mod.check(t, s.get("portable", True), expert)
+            (problems.extend(pr) if pr else ready.append(t))
+        if not ready:
+            raise RuntimeError("No terminal is ready to test. " + " ".join(problems))
+        for pr in problems:
+            job.say("Skipped: " + pr)
+        terms = ready
     if max_workers:
         terms = terms[:max_workers]
-    if not terms:
-        raise RuntimeError("No MT5 terminals are set up. Add at least one in Settings.")
     q: queue.Queue = queue.Queue()
     for t in tasks:
         q.put(t)

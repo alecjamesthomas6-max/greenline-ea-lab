@@ -14,6 +14,7 @@ from . import jobs, settings, store
 from .engine import finetune, live, optimize, portfolio, stress
 from .engine import metrics as M
 from .mt5 import demo, ini, report, setfile
+from .mt5 import terminals as terminals_mod
 
 VERSION = "0.1.0"
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
@@ -36,8 +37,10 @@ def status():
     except ImportError:
         mt5_pkg = False
     active = [j.to_dict() | {"result": None, "log": []} for j in jobs.JOBS.values() if j.status == "running"]
+    terms = jobs.terminals()
+    ready = len(terms) if s["demo_mode"] else sum(1 for t in terms if not terminals_mod.check(t, s.get("portable", True)))
     return {"version": VERSION, "demo_mode": s["demo_mode"], "platform": platform.system(),
-            "terminals": len(jobs.terminals()), "mt5_package": mt5_pkg, "active_jobs": active,
+            "terminals": ready, "terminals_total": len(terms), "mt5_package": mt5_pkg, "active_jobs": active,
             "counts": {c: len(store.list_all(c)) for c in ("runs", "stress", "finetune", "portfolios", "live")}}
 
 
@@ -52,13 +55,20 @@ def put_settings(body: dict = Body(...)):
 
 
 @app.post("/api/settings/check_terminals")
-def check_terminals():
-    out = []
-    for t in settings.get()["terminals"]:
-        p = Path(t["path"])
-        out.append({"name": t["name"], "path": t["path"], "exists": p.exists(),
-                    "data_dir_writable": p.parent.exists()})
-    return out
+def check_terminals(body: dict = Body(default={})):
+    """Check the terminals given (unsaved rows from the Settings page) or the saved ones."""
+    s = settings.get()
+    rows = body.get("terminals") or s["terminals"]
+    portable = body.get("portable", s.get("portable", True))
+    return [{"name": t.get("name"), "path": t.get("path"),
+             "problems": terminals_mod.check(t, portable, body.get("expert"))} for t in rows]
+
+
+@app.get("/api/settings/detect_terminals")
+def detect_terminals():
+    if platform.system() != "Windows":
+        return {"found": [], "note": "MT5 installs can only be detected on Windows."}
+    return {"found": terminals_mod.detect()}
 
 
 @app.get("/api/meta")
@@ -111,8 +121,22 @@ def del_run(rid: str):
     return {"ok": store.delete("runs", rid)}
 
 
+def preflight(expert: str | None):
+    """Stop before starting a job when no real terminal can run it, with the reason in words."""
+    s = settings.get()
+    if s["demo_mode"]:
+        return
+    terms = [t for t in s["terminals"] if t.get("enabled")]
+    if not terms:
+        raise HTTPException(400, "No MT5 terminal is switched on. Open Settings and press 'Detect MT5 installs'.")
+    problems = [terminals_mod.check(t, s.get("portable", True), expert) for t in terms]
+    if all(problems):
+        raise HTTPException(400, "No terminal is ready to test: " + " ".join(p for pr in problems for p in pr))
+
+
 @app.post("/api/runs")
 def new_run(body: dict = Body(...)):
+    preflight(body.get("expert"))
     s = settings.get()
     body.setdefault("deposit", s["deposit"])
     body.setdefault("currency", s["currency"])
@@ -200,6 +224,7 @@ def new_stress(body: dict = Body(...)):
         raise HTTPException(400, "Tick at least one candidate.")
     if not body.get("tests"):
         raise HTTPException(400, "Pick at least one test.")
+    preflight((store.load("runs", body["run_id"]) or {}).get("expert"))
     return stress.start_batch(body["run_id"], body["cids"], body["tests"], body.get("overrides", {}))
 
 
@@ -236,6 +261,7 @@ def run_overview(rid: str):
 # --------------------------------------------------------------------------- stage 3: finetune
 @app.post("/api/finetune")
 def new_finetune(body: dict = Body(...)):
+    preflight((store.load("runs", body["run_id"]) or {}).get("expert"))
     return finetune.start(body["run_id"], body["cid"], body["window_from"], body["window_to"], body["inputs"],
                           int(body.get("top_k", 10)), body.get("history_from"), body.get("history_to"),
                           body.get("criterion", "recovery_factor"), body.get("rules"))
