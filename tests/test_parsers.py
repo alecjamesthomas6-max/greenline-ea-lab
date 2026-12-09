@@ -67,6 +67,14 @@ def test_optimization_xml():
     assert p["params"] == {"InpPeriod": 20, "InpRatio": 1.75}
 
 
+def test_optimization_xml_other_language():
+    xml = OPT_XML.replace(">Pass<", ">Проход<").replace(">Profit<", ">Прибыль<").replace(">Result<", ">Результат<") \
+        .replace(">Expected Payoff<", ">Матожидание<").replace(">Profit Factor<", ">Фактор<").replace(">Trades<", ">Сделки<") \
+        .replace(">Recovery Factor<", ">ФВ<").replace(">Sharpe Ratio<", ">Шарп<").replace(">Equity DD %<", ">Просадка %<")
+    p = report.parse_optimization_xml(xml.encode("utf-16"))[0]
+    assert p["profit"] == 1234.5 and p["trades"] == 100 and p["params"]["InpRatio"] == 1.75
+
+
 def test_backtest_html():
     r = report.parse_backtest_html(b"\xff\xfe" + BT_HTML.encode("utf-16-le"))
     assert r["summary"]["net_profit"] == 1234.56

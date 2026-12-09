@@ -150,10 +150,12 @@ async function runView(id, tab) {
   const sm = run.summary || {};
   box.append(h("div.kpis",
     h("div.kpi", h("div.k", "Passes"), h("div.v", int(sm.passes))),
+    h("div.kpi", h("div.k", "No trades"), h("div.v", int(sm.no_trades || 0))),
     h("div.kpi", h("div.k", "Losing"), h("div.v", int(sm.losing))),
     h("div.kpi", h("div.k", "Failed filters"), h("div.v", int((sm.failed || 0) + (sm.below_floor || 0)))),
     h("div.kpi", h("div.k", "Eligible"), h("div.v", int(sm.eligible)), h("div.s", `${int(sm.families)} families`)),
     h("div.kpi.hl", h("div.k", "Candidates"), h("div.v", int(run.candidates.length)), h("div.s", "picked automatically"))));
+  if (sm.hint) box.append(h("div.notice", h("b", "Check this: "), sm.hint));
   box.append(h("p.hint", { style: { margin: "-6px 0 16px" } }, sm.text || "",
     ` In-sample ${run.is_from} → ${run.is_to} · ${META.models[run.model] || run.model} · ${META.criteria[run.criterion] || run.criterion}.`));
   const tabs = [["candidates", `Candidates`, run.candidates.length], ["passes", "All passes", sm.passes], ["setup", "Setup", null]];

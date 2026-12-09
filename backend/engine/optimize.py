@@ -6,6 +6,8 @@ most different from everything already picked.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
 from .. import jobs, store
@@ -46,12 +48,14 @@ def pick_candidates(run: dict, passes: list[dict]) -> tuple[list[dict], dict]:
     key = SORT_KEYS.get(crit, "result")
     opt_inputs = [i for i in run["inputs"] if i.get("optimize") and i.get("kind") != "string"]
 
-    losing = below_floor = failed = 0
+    losing = below_floor = failed = no_trades = 0
     eligible = []
     for p in passes:
-        tpy = p.get("trades", 0) / years
+        tpy = (p.get("trades") or 0) / years
         p["trades_per_year"] = round(tpy, 1)
-        if p.get("profit", 0) <= 0:
+        if not p.get("trades"):
+            no_trades += 1
+        elif (p.get("profit") or 0) <= 0:
             losing += 1
         elif tpy < min_tpy:
             below_floor += 1
@@ -115,10 +119,17 @@ def pick_candidates(run: dict, passes: list[dict]) -> tuple[list[dict], dict]:
             import re
             m = re.search(r"\{near:(\d+)\}", c["picked_as"])
             c["picked_as"] = c["picked_as"].replace(m.group(0), by_pass.get(int(m.group(1)), "?"))
+    hint = ""
+    if passes and no_trades == len(passes):
+        hint = ("No pass opened a single trade. Usual causes: the symbol has no price history for these dates "
+                "at this broker (open a chart of it in MT5 and scroll back, or start later), the symbol name is "
+                "different (e.g. XAUUSD.r or GOLD), or the EA's inputs keep it from trading.")
+    elif passes and no_trades > len(passes) * 0.5:
+        hint = f"{no_trades:,} of {len(passes):,} passes opened no trades; check the symbol's history and the EA's inputs."
     summary = {
-        "passes": len(passes), "losing": losing, "below_floor": below_floor, "failed": failed,
+        "passes": len(passes), "losing": losing, "no_trades": no_trades, "hint": hint, "below_floor": below_floor, "failed": failed,
         "eligible": len(eligible), "families": len(families), "picked": len(cands),
-        "text": (f"{len(passes):,} passes: {losing:,} losing, {below_floor:,} below the trade floor "
+        "text": (f"{len(passes):,} passes: {no_trades:,} with no trades, {losing:,} losing, {below_floor:,} below the trade floor "
                  f"({min_tpy:g} trades/year), {failed:,} failed the PF/drawdown filters, "
                  f"{len(eligible):,} eligible in {len(families):,} families, {len(cands)} picked as candidates."),
     }
@@ -155,7 +166,8 @@ def start_run(run: dict) -> dict:
         job.say(f"{len(passes):,} passes back. Grouping into families...")
         cands, summary = pick_candidates(run, passes)
         r = store.load("runs", run["id"])
-        r.update(status="done", passes=passes, summary=summary, candidates=cands, job_id=None)
+        r.update(status="done", passes=passes, summary=summary, candidates=cands, job_id=None,
+                 report_file=out.get("report_file"))
         store.save("runs", r)
         job.say(summary["text"])
         return {"run_id": run["id"]}
@@ -167,6 +179,10 @@ def start_run(run: dict) -> dict:
 
 def repick(run_id: str, filters: dict) -> dict:
     run = store.load("runs", run_id)
+    rf = run.get("report_file")
+    if rf and Path(rf).exists():  # re-read the MT5 report so parser fixes apply to old runs
+        from ..mt5 import report as report_mod
+        run["passes"] = report_mod.parse_optimization_xml(Path(rf).read_bytes())
     run["filters"] = {**run.get("filters", {}), **filters}
     old = {c["pass"]: c for c in run.get("candidates", []) if c.get("source") == "optimisation"}
     extra = [c for c in run.get("candidates", []) if c.get("source") != "optimisation"]

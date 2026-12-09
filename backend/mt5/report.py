@@ -47,15 +47,36 @@ def _time(s: str) -> str:
 
 # --------------------------------------------------------------------------- optimisation XML
 OPT_FIELDS = {
-    "Pass": "pass", "Result": "result", "Profit": "profit", "Expected Payoff": "expected_payoff",
-    "Profit Factor": "profit_factor", "Recovery Factor": "recovery_factor", "Sharpe Ratio": "sharpe",
-    "Custom": "custom", "Equity DD %": "equity_dd_pct", "Trades": "trades",
+    "pass": "pass", "result": "result", "profit": "profit", "expected payoff": "expected_payoff",
+    "profit factor": "profit_factor", "recovery factor": "recovery_factor", "sharpe ratio": "sharpe",
+    "custom": "custom", "equity dd %": "equity_dd_pct", "trades": "trades",
+    # other spellings seen in exports
+    "expected_payoff": "expected_payoff", "profit_factor": "profit_factor", "recovery_factor": "recovery_factor",
+    "sharpe": "sharpe", "equity dd": "equity_dd_pct", "drawdown %": "equity_dd_pct", "total trades": "trades",
 }
+# MT5 always writes these ten columns first, in this order, whatever the terminal's language
+OPT_ORDER = ["pass", "result", "profit", "expected_payoff", "profit_factor", "recovery_factor", "sharpe",
+             "custom", "equity_dd_pct", "trades"]
+
+
+def _optnum(v):
+    if v is None or v == "":
+        return 0
+    if isinstance(v, (int, float)):
+        return v
+    t = str(v).replace("\xa0", "").replace(" ", "")
+    if t.count(",") == 1 and "." not in t:
+        t = t.replace(",", ".")
+    try:
+        f = float(t)
+        return int(f) if f.is_integer() and "." not in t and "e" not in t.lower() else f
+    except ValueError:
+        return v
 
 
 def parse_optimization_xml(raw: bytes) -> list[dict]:
     text = decode(raw)
-    text = re.sub(r"^<\?xml[^>]*\?>", "", text.strip())
+    text = re.sub(r"^\s*<\?xml[^>]*\?>", "", text.strip())
     root = etree.fromstring(text.encode("utf-8"), etree.XMLParser(recover=True, huge_tree=True))
     rows = []
     for row in root.iter():
@@ -65,22 +86,30 @@ def parse_optimization_xml(raw: bytes) -> list[dict]:
         for cell in row:
             if not isinstance(cell.tag, str) or not cell.tag.endswith("Cell"):
                 continue
+            idx = next((v for k, v in cell.attrib.items() if k.endswith("Index")), None)
+            if idx and idx.isdigit():
+                while len(cells) < int(idx) - 1:
+                    cells.append("")
             data = next((d for d in cell if isinstance(d.tag, str) and d.tag.endswith("Data")), None)
-            cells.append(data.text if data is not None and data.text is not None else "")
-        rows.append(cells)
+            cells.append("".join(data.itertext()).strip() if data is not None else "")
+        if any(c != "" for c in cells):
+            rows.append(cells)
     if not rows:
         return []
     header = rows[0]
+    known = [OPT_FIELDS.get(h.strip().lower()) for h in header]
+    if sum(1 for k in known[:10] if k) < 5 and len(header) >= 10:
+        known = OPT_ORDER + [None] * (len(header) - 10)  # unknown language: use MT5's fixed order
     passes = []
     for cells in rows[1:]:
-        if len(cells) < len(header):
+        if len(cells) < min(len(header), 10):
             continue
         p, params = {}, {}
-        for h, v in zip(header, cells):
-            if h in OPT_FIELDS:
-                p[OPT_FIELDS[h]] = _num(v) if v != "" else 0
+        for h, k, v in zip(header, known, cells):
+            if k:
+                p[k] = _optnum(v)
             else:
-                params[h] = _num(v)
+                params[h] = _num(v) if v != "" else v
         p["params"] = params
         passes.append(p)
     return passes
