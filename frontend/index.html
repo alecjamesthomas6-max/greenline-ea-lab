@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greenline EA Lab</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23020604'/%3E%3Cpath d='M5 23 L12 15 L17 19 L27 8' stroke='%2300ff41' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/css/theme.css">
+</head>
+<body>
+<header class="topbar">
+  <canvas id="rain"></canvas>
+  <div class="topbar-inner">
+    <div class="brand-row">
+      <a href="#/" class="brand" style="text-decoration:none">GREENLINE <span>EA LAB</span><i class="cursor"></i></a>
+      <nav class="top-links">
+        <a href="#/" data-nav="home">Home</a>
+        <a href="#/settings" data-nav="settings">Settings</a>
+        <a href="#/help" data-nav="help">Help</a>
+        <span id="status-pill" class="pill"><i class="dot"></i><span>connecting</span></span>
+      </nav>
+    </div>
+    <nav class="stepper" id="stepper">
+      <a class="step" href="#/optimize" data-stage="optimize"><span class="num">1</span><span class="lbl"><b>Optimize</b><small>Find candidates in-sample</small></span></a>
+      <a class="step" href="#/stress" data-stage="stress"><span class="num">2</span><span class="lbl"><b>Stress test</b><small>PASS · CAUTION · FAIL</small></span></a>
+      <a class="step" href="#/finetune" data-stage="finetune"><span class="num">3</span><span class="lbl"><b>Finetune</b><small>Retune without curve-fitting</small></span></a>
+      <a class="step" href="#/portfolio" data-stage="portfolio"><span class="num">4</span><span class="lbl"><b>Portfolio</b><small>Combine, size, export</small></span></a>
+      <a class="step" href="#/live" data-stage="live"><span class="num">5</span><span class="lbl"><b>Live check</b><small>Live vs backtest</small></span></a>
+    </nav>
+  </div>
+</header>
+<main id="app"><div class="loader">loading</div></main>
+<div class="toast-box" id="toasts"></div>
+<script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

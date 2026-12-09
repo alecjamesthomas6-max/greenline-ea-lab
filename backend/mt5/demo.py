@@ -30,7 +30,7 @@ DEMO_INPUTS = [
     {"name": "InpMaxRangeATR", "value": 1.2, "start": 0.6, "step": 0.1, "stop": 2.0, "optimize": True, "kind": "float"},
     {"name": "InpTakeProfitATR", "value": 2.0, "start": 0.5, "step": 0.25, "stop": 4.0, "optimize": True, "kind": "float"},
     {"name": "InpStopLossATR", "value": 1.0, "start": 0.5, "step": 0.25, "stop": 3.0, "optimize": True, "kind": "float"},
-    {"name": "InpLots", "value": 0.1, "start": 0.01, "step": 0.01, "stop": 1.0, "optimize": False, "kind": "float"},
+    {"name": "InpLots", "value": 1.0, "start": 0.01, "step": 0.01, "stop": 1.0, "optimize": False, "kind": "float"},
     {"name": "InpMagic", "value": 4242, "optimize": False, "kind": "int"},
     {"name": "InpComment", "value": "range-bo", "optimize": False, "kind": "string"},
 ]
@@ -80,7 +80,7 @@ def _year_pnl(task: dict, year: int, x: np.ndarray, key: str):
     expert = task.get("expert", DEMO_EXPERT)
     base, point, ppl = SYMBOLS.get(symbol.split(".")[0].upper(), (1.0, 0.00001, 1.0))
     lots_name = next((i["name"] for i in task.get("inputs", []) if "lot" in i["name"].lower()), None)
-    lots = float(task.get("values", {}).get(lots_name, 0.1)) if lots_name else 0.1
+    lots = float(task.get("values", {}).get(lots_name, 1.0)) if lots_name else 1.0
     rng = np.random.default_rng(_seed("trades", expert, symbol, key, year))
     lucky = np.random.default_rng(_seed("luck", expert, symbol, key, year)).normal(0, 0.10)
     edge = _edge(x, symbol, expert) + lucky
@@ -91,7 +91,7 @@ def _year_pnl(task: dict, year: int, x: np.ndarray, key: str):
         edge -= 0.01 + 0.04 * sens
     elif model == "open_prices":
         edge += 0.02
-    risk_money = 1000 * lots / 0.1  # money risked per trade at the tested lots
+    risk_money = 300 * lots  # money risked per trade at the tested lots (about 30 pips on EURUSD at 1 lot)
     r = rng.normal(edge, 1.0, size=n)
     pnl = r * risk_money
     extra = float(task.get("extra_cost_points", 0) or 0)
@@ -103,22 +103,21 @@ def _year_pnl(task: dict, year: int, x: np.ndarray, key: str):
 def _year_trades(task: dict, year: int, x: np.ndarray, key: str) -> list[dict]:
     pnl, rng, (symbol, base, point, ppl, lots) = _year_pnl(task, year, x, key)
     n = len(pnl)
+    digits = max(0, int(round(-math.log10(point))))
     start = datetime(year, 1, 2)
     secs = np.sort(rng.uniform(0, 360 * 86400, size=n))
     dur = rng.uniform(600, 2 * 86400, size=n)
     out = []
-    price = base * (1 + rng.normal(0, 0.05))
     for i in range(n):
         tin = start + timedelta(seconds=float(secs[i]))
         tout = tin + timedelta(seconds=float(dur[i]))
         d = "buy" if rng.uniform() < 0.5 else "sell"
         move_pts = pnl[i] / (ppl * lots) if ppl * lots else 0
-        pin = round(price, 5)
+        pin = round(base * (1 + rng.normal(0, 0.03)), digits)
         pout = pin + (move_pts * point if d == "buy" else -move_pts * point)
-        price = pout
         out.append({"time_in": tin.isoformat(timespec="seconds"), "time_out": tout.isoformat(timespec="seconds"),
-                    "symbol": symbol, "dir": d, "lots": lots, "price_in": round(pin, 5),
-                    "price_out": round(pout, 5), "profit": round(float(pnl[i]), 2)})
+                    "symbol": symbol, "dir": d, "lots": lots, "price_in": round(pin, digits),
+                    "price_out": round(pout, digits), "profit": round(float(pnl[i]), 2)})
     return out
 
 
@@ -245,8 +244,9 @@ def live_history(trades: list[dict], seed: str = "live") -> list[dict]:
         sec_in = int(rng.integers(0, 4))
         sec_out = int(rng.normal(0, 30))
         sign = 1 if t["dir"] == "buy" else -1
-        pin = t["price_in"] + sign * e_slip * point
-        pout = t["price_out"] - sign * x_slip * point
+        digits = max(0, int(round(-math.log10(point))))
+        pin = round(t["price_in"] + sign * e_slip * point, digits)
+        pout = round(t["price_out"] - sign * x_slip * point, digits)
         profit = t["profit"] - (e_slip + x_slip) * ppl * t["lots"]
         tin = (datetime.fromisoformat(t["time_in"]) + timedelta(seconds=sec_in)).isoformat(timespec="seconds")
         tout = (datetime.fromisoformat(t["time_out"]) + timedelta(seconds=sec_out)).isoformat(timespec="seconds")
